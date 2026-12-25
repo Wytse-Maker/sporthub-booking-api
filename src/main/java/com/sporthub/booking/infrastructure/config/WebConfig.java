@@ -1,3 +1,4 @@
+
 package com.sporthub.booking.infrastructure.config;
 
 import org.springframework.context.annotation.Configuration;
@@ -12,7 +13,8 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOrigins(
                         "http://localhost:8081",
-                        "http://localhost:8082"
+                        "http://localhost:8082",
+                        "http://localhost:8085"
                 )
                 .allowedMethods(
                         "GET",

@@ -1,4 +1,6 @@
+
 package com.sporthub.booking.infrastructure.config;
+
 import com.sporthub.booking.infrastructure.persistence.entity.SportEventJpaEntity;
 import com.sporthub.booking.infrastructure.persistence.entity.TeamJpaEntity;
 import com.sporthub.booking.infrastructure.persistence.entity.UserJpaEntity;
@@ -29,10 +31,12 @@ public class DataSeeder {
                 return;
             }
 
+            LocalDateTime now = LocalDateTime.now();
+
             UserJpaEntity user = new UserJpaEntity();
-            user.setFirstName("Wytse");
-            user.setLastName("Van Stichel");
-            user.setEmail("wytse@example.com");
+            user.setFirstName("Demo");
+            user.setLastName("User");
+            user.setEmail("demo@example.com");
             userRepository.save(user);
 
             TeamJpaEntity lakers = new TeamJpaEntity();
@@ -75,7 +79,7 @@ public class DataSeeder {
             event1.setHomeTeam(lakers);
             event1.setAwayTeam(warriors);
             event1.setVenue(cryptoArena);
-            event1.setStartTime(LocalDateTime.now().plusDays(14));
+            event1.setStartTime(now.plusDays(14));
             event1.setTicketPrice(BigDecimal.valueOf(89.99));
             event1.setCapacity(20000);
             sportEventRepository.save(event1);
@@ -84,7 +88,7 @@ public class DataSeeder {
             event2.setHomeTeam(warriors);
             event2.setAwayTeam(bulls);
             event2.setVenue(chaseCenter);
-            event2.setStartTime(LocalDateTime.now().plusDays(21));
+            event2.setStartTime(now.plusDays(21));
             event2.setTicketPrice(BigDecimal.valueOf(74.99));
             event2.setCapacity(18000);
             sportEventRepository.save(event2);
@@ -93,7 +97,7 @@ public class DataSeeder {
             event3.setHomeTeam(lakers);
             event3.setAwayTeam(celtics);
             event3.setVenue(cryptoArena);
-            event3.setStartTime(LocalDateTime.now().plusDays(30));
+            event3.setStartTime(now.minusDays(30));
             event3.setTicketPrice(BigDecimal.valueOf(99.99));
             event3.setCapacity(20000);
             sportEventRepository.save(event3);
