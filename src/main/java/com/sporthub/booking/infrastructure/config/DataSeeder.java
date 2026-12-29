@@ -1,4 +1,3 @@
-
 package com.sporthub.booking.infrastructure.config;
 
 import com.sporthub.booking.infrastructure.persistence.entity.SportEventJpaEntity;
@@ -9,6 +8,7 @@ import com.sporthub.booking.infrastructure.persistence.repository.SpringDataSpor
 import com.sporthub.booking.infrastructure.persistence.repository.SpringDataTeamRepository;
 import com.sporthub.booking.infrastructure.persistence.repository.SpringDataUserRepository;
 import com.sporthub.booking.infrastructure.persistence.repository.SpringDataVenueRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,7 +24,11 @@ public class DataSeeder {
             SpringDataUserRepository userRepository,
             SpringDataTeamRepository teamRepository,
             SpringDataVenueRepository venueRepository,
-            SpringDataSportEventRepository sportEventRepository
+            SpringDataSportEventRepository sportEventRepository,
+            @Value("${sporthub.demo.first-event-start:}")
+            String firstEventStart,
+            @Value("${sporthub.demo.second-event-start:}")
+            String secondEventStart
     ) {
         return args -> {
             if (sportEventRepository.count() > 0) {
@@ -32,6 +36,14 @@ public class DataSeeder {
             }
 
             LocalDateTime now = LocalDateTime.now();
+
+            LocalDateTime firstEventDate = firstEventStart.isBlank()
+                    ? now.plusDays(14)
+                    : LocalDateTime.parse(firstEventStart);
+
+            LocalDateTime secondEventDate = secondEventStart.isBlank()
+                    ? now.plusDays(21)
+                    : LocalDateTime.parse(secondEventStart);
 
             UserJpaEntity user = new UserJpaEntity();
             user.setFirstName("Demo");
@@ -79,7 +91,7 @@ public class DataSeeder {
             event1.setHomeTeam(lakers);
             event1.setAwayTeam(warriors);
             event1.setVenue(cryptoArena);
-            event1.setStartTime(now.plusDays(14));
+            event1.setStartTime(firstEventDate);
             event1.setTicketPrice(BigDecimal.valueOf(89.99));
             event1.setCapacity(20000);
             sportEventRepository.save(event1);
@@ -88,7 +100,7 @@ public class DataSeeder {
             event2.setHomeTeam(warriors);
             event2.setAwayTeam(bulls);
             event2.setVenue(chaseCenter);
-            event2.setStartTime(now.plusDays(21));
+            event2.setStartTime(secondEventDate);
             event2.setTicketPrice(BigDecimal.valueOf(74.99));
             event2.setCapacity(18000);
             sportEventRepository.save(event2);

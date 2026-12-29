@@ -23,6 +23,8 @@ The project is an educational demonstration. Its event data is fictional and doe
 - Maven-based GitHub Actions continuous integration.
 - Docker Compose setup with automatic demonstration data.
 - Centralized CORS and environment-based database configuration.
+- Multi-stage Docker build with non-root runtime execution.
+- Cloud profile with shared demonstration Bearer token protection (Spring Security).
 
 ## Quick Start with Docker (Recommended)
 
@@ -50,7 +52,7 @@ Ensure Docker is running, then execute:
 docker compose up --build -d
 ```
 
-Docker builds the Spring Boot application image using Java 25 and the Maven Wrapper, starts PostgreSQL 17 and waits for its health check before starting the application.
+Docker builds the Spring Boot application using Java 25 JDK and the Maven Wrapper, then copies the executable JAR into a separate Java 25 JRE image that runs as a non-root user. Docker Compose starts PostgreSQL 17 and waits for its health check before starting the application.
 
 ### 3. Verify startup
 
@@ -114,13 +116,15 @@ Do not use `docker compose down -v` unless you deliberately want to delete the d
 | Last name | User |
 | Email | demo@example.com |
 
-The demo user ID was verified on a newly initialized Docker database. SportHub Mobile uses this ID without authentication.
+The demo user ID was verified on a newly initialized Docker database. SportHub Mobile currently uses this ID without individual user authentication. The local API does not require an access token; the cloud profile requires a valid shared demonstration Bearer token. Cloud token support in the frontend remains to be implemented.
 
-| Event | Date relative to first initialization | Ticket price |
-| --- | --- | --- |
-| Los Angeles Lakers vs Golden State Warriors | +14 days | EUR 89.99 |
-| Golden State Warriors vs Chicago Bulls | +21 days | EUR 74.99 |
-| Los Angeles Lakers vs Boston Celtics | -30 days | EUR 99.99 |
+| Event | Local initialization | Cloud initialization (default) | Ticket price |
+| --- | --- | --- | --- |
+| Los Angeles Lakers vs Golden State Warriors | +14 days | 15 March 2027, 20:00 | EUR 89.99 |
+| Golden State Warriors vs Chicago Bulls | +21 days | 20 March 2027, 19:30 | EUR 74.99 |
+| Los Angeles Lakers vs Boston Celtics | -30 days | -30 days | EUR 99.99 |
+
+Relative dates are measured from first initialization. The first two event dates can be configured through environment variables. These dates and matchups are fictional demonstration records.
 
 The named Docker volume `sporthub_demo_postgres_data` stores the demonstration database. Existing records are preserved between restarts. The seeder does not overwrite existing events, so future events may become past events over time.
 
@@ -143,7 +147,7 @@ docker compose exec postgres psql -U postgres -d sporthub_booking_db -c "SELECT 
 | GET | `/api/bookings/users/{userId}` | Retrieve a user's bookings |
 | PATCH | `/api/bookings/{bookingId}/cancel` | Cancel a booking |
 
-For request and response schemas, use Swagger UI. Additional example requests are available in [`src/test/http/sporthub-api.http`](src/test/http/sporthub-api.http).
+For request and response schemas, use the local Swagger UI. The examples below use the local profile; cloud API requests require an Authorization header containing a valid Bearer token. Additional example requests are available in [`src/test/http/sporthub-api.http`](src/test/http/sporthub-api.http).
 
 ### Pagination, filtering and search
 
@@ -204,6 +208,7 @@ Booking request DTOs use Jakarta Validation to check required fields and ticket 
 | Java 25 | Backend language |
 | Spring Boot 4.1.0 / Spring Web MVC | REST API and application configuration |
 | Spring Data JPA / Hibernate | Database persistence |
+| Spring Security / OAuth2 Resource Server | Shared opaque Bearer token protection for the cloud profile |
 | PostgreSQL 17 | Relational database |
 | Maven / Maven Wrapper | Dependency management, builds and tests |
 | Jakarta Validation | Request validation |
@@ -281,7 +286,7 @@ The REST controllers depend on input port interfaces. Request and response DTOs 
 
 JPA entities, repositories, persistence mappers and adapters implement database access. Mappers convert between the domain model and persistence entities.
 
-`UseCaseConfig` registers application services as Spring beans and connects the ports to their implementations. Other configuration classes provide database seeding (`DataSeeder`), API documentation (`OpenApiConfig`) and CORS (`WebConfig`).
+`UseCaseConfig` registers application services as Spring beans and connects the ports to their implementations. Other configuration classes provide database seeding (`DataSeeder`), API documentation (`OpenApiConfig`), CORS (`WebConfig`) and profile-specific security (`SecurityConfig`).
 
 ### Example request flow
 
@@ -404,7 +409,7 @@ On Windows PowerShell:
 .\mvnw.cmd clean test
 ```
 
-### Verified results — 25 December 2026
+### Verified results — 29 December 2026
 
 | Test class | Passed |
 | --- | ---: |
@@ -414,14 +419,15 @@ On Windows PowerShell:
 | `VenueUseCaseServiceTest` | 2/2 |
 | `BookingRepositoryIntegrationTest` | 2/2 |
 | `SportEventControllerTest` | 4/4 |
-| **Total** | **30/30** |
+| `CloudSecurityTest` | 7/7 |
+| **Total** | **37/37** |
 
 ```text
-Tests run: 30, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 37, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-Additional manually verified checks:
+Additional manually verified checks from 25 and 29 December 2026:
 
 | Check | Result |
 | --- | --- |
@@ -440,32 +446,89 @@ The GitHub Actions workflow is located at [`.github/workflows/maven-ci.yml`](.gi
 
 The badge at the top links to the workflow's current status. The results above refer to the verified local test run.
 
+## Cloud Deployment Preparation
+
+The application is prepared for a planned deployment using Render and Neon PostgreSQL. The following configuration has been tested locally, not on the hosting providers.
+
+### Cloud configuration
+
+The dedicated Spring Boot cloud profile (`application-cloud.properties`) provides:
+
+- Dynamic server port configuration and binding to all container interfaces.
+- Database connection settings supplied through environment variables.
+- Multi-stage Docker build using Java 25 JDK and JRE, with non-root runtime execution.
+- A HikariCP pool limited to three connections, with zero minimum idle connections.
+- Reduced SQL and application logging.
+- Stateless Spring Security with a shared opaque demonstration Bearer token.
+- Configurable demonstration event dates.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `SPRING_PROFILES_ACTIVE` | Set to `cloud` on Render to activate cloud security and configuration |
+| `PORT` | Hosting platform's assigned HTTP port |
+| `SPRING_DATASOURCE_URL` | Neon JDBC URL with secure TLS configuration (to be configured and verified during deployment) |
+| `SPRING_DATASOURCE_USERNAME` | Database user |
+| `SPRING_DATASOURCE_PASSWORD` | Database password |
+| `SPORTHUB_DEMO_ACCESS_TOKEN` | Securely generated, 64-character lowercase hexadecimal demonstration token |
+| `JAVA_TOOL_OPTIONS` | Locally tested setting: `-Xms64m -Xmx224m -XX:+UseSerialGC` |
+| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Optional schema mode (default: `update` for demonstrations) |
+| `SPORTHUB_DEMO_FIRST_EVENT_START` | Optional ISO local date-time; defaults to `2027-03-15T20:00:00` |
+| `SPORTHUB_DEMO_SECOND_EVENT_START` | Optional ISO local date-time; defaults to `2027-03-20T19:30:00` |
+
+Generate a distinct random token for the deployed environment and configure it as a secret in the hosting dashboard. Do not commit credentials or tokens, embed the token in frontend source code or an `EXPO_PUBLIC_*` environment variable, or expose it in logs. Provide evaluation access privately. The frontend must support user-supplied demonstration access before online integration is complete.
+
+The local/default profile intentionally permits requests without a token and must not be used for publicly reachable deployment. The cloud profile requires a valid token and refuses to initialize its security configuration with a missing or invalid token. Verify that unauthenticated requests receive HTTP 401 after actual deployment.
+
+### Local cloud simulation — 29 December 2026
+
+The cloud configuration was tested using an isolated, freshly initialized PostgreSQL 17 database and a Docker container restricted to 512 MiB of memory without additional swap. The temporary test environment was removed after testing.
+
+| Verification | Result |
+| --- | --- |
+| Cloud profile startup on port 10000 | Passed |
+| Fresh database initialization, demo user and March event dates | Passed |
+| Request without access token | HTTP 401 |
+| Request with invalid access token | HTTP 401 |
+| Request with valid access token | HTTP 200 |
+| Booking list on fresh database | HTTP 200; empty list |
+| Booking creation | HTTP 201; two tickets reserved |
+| Booking cancellation | HTTP 200; status CANCELLED |
+| Ticket availability restoration | Passed; 20,000 available |
+| Memory usage after booking and cancellation | 304 MiB / 512 MiB (59.38%) |
+| Spring Boot startup time | Approximately 15 seconds |
+
+The local cloud simulation was successful. Actual deployment to Render, connection to Neon using TLS, public HTTPS availability, cold-start behavior and frontend token integration remain pending. A local memory snapshot does not guarantee performance under concurrent load or on the hosting provider.
+
 ## Security and Known Limitations
 
-This application is designed for local educational demonstrations, not production deployment.
+This application is designed for educational demonstrations and is not a production-ready booking system.
 
-- Authentication, authorization and user registration are not implemented. A user ID is not proof of identity.
+- The local development configuration permits access without authentication and must not be deployed publicly.
+- The cloud profile requires a valid shared demonstration Bearer token. It is not a full OAuth2 authorization server or an individual account system.
+- Shared token holders can access and modify the demo records; individual user authentication, user registration and resource-level authorization are not implemented. A user ID is not proof of identity.
 - CORS controls cross-origin browser access; it does not authenticate clients.
-- The API and database ports in Docker are published only on localhost.
-- The default database credentials are demonstration values, not production credentials.
-- Local HTTP is used; TLS and production secrets management are not configured.
+- Local Docker API and database ports are published only on localhost.
+- The default local database credentials are demonstration values.
+- Cloud secrets must be configured outside source control and must not be embedded in the frontend.
+- Public deployment requires HTTPS and secure PostgreSQL TLS configuration, which still need verification.
 - Hibernate schema updates are used instead of versioned database migrations.
-- The demo event dates are not automatically refreshed in existing databases.
+- Existing demonstration event dates are not automatically refreshed.
 - Historical ticket price snapshots and real payment processing are not implemented.
 - Concurrent booking behavior under production load has not been validated.
+- Free cloud hosting may introduce startup delays and availability limitations.
 
-Do not expose the demo API or database to the public internet.
+Only fictional demonstration data should be used in the cloud database.
 
 ## Possible Future Improvements
 
-- Implement authentication and resource-level authorization.
+- Implement individual user authentication and resource-level authorization.
 - Introduce versioned database migrations and production configuration.
 - Strengthen concurrent booking and capacity tests.
 - Expand automated API and error-response coverage.
 - Add a dedicated development-data initialization profile.
 - Add historical booking price snapshots.
 - Optimize related-resource retrieval for the frontend.
-- Consider deployment only after addressing security and operational requirements.
+- Complete cloud deployment and validate availability, HTTPS, database connectivity and frontend integration.
 
 ## Reference Documentation
 
@@ -476,10 +539,13 @@ Do not expose the demo API or database to the public internet.
 - [Docker](https://docs.docker.com/)
 - [Testcontainers](https://java.testcontainers.org/)
 - [springdoc-openapi](https://springdoc.org/)
+- [Spring Security](https://docs.spring.io/spring-security/reference/)
+- [Render](https://render.com/docs/)
+- [Neon](https://neon.com/docs/)
 
 ## AI Assistance
 
-ChatGPT was used as a learning and development assistant for technical explanations, code suggestions, debugging, code review, refactoring, testing guidance, Docker configuration and documentation.
+ChatGPT was used as a learning and development assistant for technical explanations, code suggestions, debugging, code review, refactoring, testing guidance, Docker configuration, demonstration access protection and documentation.
 
 ## Author
 
