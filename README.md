@@ -209,7 +209,7 @@ Booking request DTOs use Jakarta Validation to check required fields and ticket 
 | Spring Boot 4.1.0 / Spring Web MVC | REST API and application configuration |
 | Spring Data JPA / Hibernate | Database persistence |
 | Spring Security / OAuth2 Resource Server | Shared opaque Bearer token protection for the cloud profile |
-| PostgreSQL 17 | Relational database |
+| PostgreSQL 17 / 18 | Local and cloud relational database |
 | Maven / Maven Wrapper | Dependency management, builds and tests |
 | Jakarta Validation | Request validation |
 | Lombok | Boilerplate reduction |
@@ -446,89 +446,209 @@ The GitHub Actions workflow is located at [`.github/workflows/maven-ci.yml`](.gi
 
 The badge at the top links to the workflow's current status. The results above refer to the verified local test run.
 
-## Cloud Deployment Preparation
 
-The application is prepared for a planned deployment using Render and Neon PostgreSQL. The following configuration has been tested locally, not on the hosting providers.
+## Cloud Deployment
+
+SportHub Booking API was successfully deployed on 30 December 2026 using Render and Neon PostgreSQL.
+
+### Deployment overview
+
+| Component | Configuration |
+| --- | --- |
+| Backend hosting | Render |
+| Database hosting | Neon |
+| Region | Frankfurt, Germany |
+| Backend runtime | Java 25 JRE / Docker |
+| Framework | Spring Boot 4.1.0 |
+| Cloud database | PostgreSQL 18 |
+| Local database | PostgreSQL 17 |
+| Hosting plan | Free |
+| Container memory | 512 MB |
+| Deployment branch | main |
+| Initial deployed commit | ce9d703 |
+| Initial deployment duration | 3 minutes and 14 seconds |
+
+### Public API
+
+Base URL:
+
+https://sporthub-booking-api.onrender.com
+
+Sport events endpoint:
+
+https://sporthub-booking-api.onrender.com/api/sport-events
+
+The deployed API requires a valid demonstration Bearer token. Unauthorized requests return HTTP 401.
+
+Evaluation access must be provided privately. Access tokens and database credentials must never be committed to GitHub or embedded in public frontend configuration.
+
+### Cloud architecture
+
+```text
+SportHub Mobile
+       |
+       | HTTPS / JSON / Bearer token
+       v
+Render Web Service
+       |
+       | Spring Boot / Spring Security
+       | HikariCP / JDBC / TLS
+       v
+Neon PostgreSQL Database
+```
+
+The backend and database are hosted in Frankfurt to reduce geographic network latency.
 
 ### Cloud configuration
 
 The dedicated Spring Boot cloud profile (`application-cloud.properties`) provides:
 
-- Dynamic server port configuration and binding to all container interfaces.
-- Database connection settings supplied through environment variables.
-- Multi-stage Docker build using Java 25 JDK and JRE, with non-root runtime execution.
-- A HikariCP pool limited to three connections, with zero minimum idle connections.
+- Dynamic server port configuration.
+- Environment-based database credentials.
+- Multi-stage Docker build with Java 25 JDK and JRE.
+- Non-root container execution.
+- A HikariCP connection pool limited to three connections.
 - Reduced SQL and application logging.
-- Stateless Spring Security with a shared opaque demonstration Bearer token.
+- Stateless Spring Security with shared opaque Bearer token authentication.
 - Configurable demonstration event dates.
 
 | Environment variable | Purpose |
 | --- | --- |
-| `SPRING_PROFILES_ACTIVE` | Set to `cloud` on Render to activate cloud security and configuration |
-| `PORT` | Hosting platform's assigned HTTP port |
-| `SPRING_DATASOURCE_URL` | Neon JDBC URL with secure TLS configuration (to be configured and verified during deployment) |
-| `SPRING_DATASOURCE_USERNAME` | Database user |
+| `SPRING_PROFILES_ACTIVE` | Activates the `cloud` profile |
+| `PORT` | HTTP port assigned by the hosting platform |
+| `SPRING_DATASOURCE_URL` | Neon JDBC URL with TLS certificate and hostname verification |
+| `SPRING_DATASOURCE_USERNAME` | Database username |
 | `SPRING_DATASOURCE_PASSWORD` | Database password |
-| `SPORTHUB_DEMO_ACCESS_TOKEN` | Securely generated, 64-character lowercase hexadecimal demonstration token |
-| `JAVA_TOOL_OPTIONS` | Locally tested setting: `-Xms64m -Xmx224m -XX:+UseSerialGC` |
-| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Optional schema mode (default: `update` for demonstrations) |
-| `SPORTHUB_DEMO_FIRST_EVENT_START` | Optional ISO local date-time; defaults to `2027-03-15T20:00:00` |
-| `SPORTHUB_DEMO_SECOND_EVENT_START` | Optional ISO local date-time; defaults to `2027-03-20T19:30:00` |
+| `SPORTHUB_DEMO_ACCESS_TOKEN` | Random 64-character hexadecimal access token |
+| `JAVA_TOOL_OPTIONS` | `-Xms64m -Xmx224m -XX:+UseSerialGC` |
+| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Schema configuration; `update` for this demonstration |
+| `SPORTHUB_DEMO_FIRST_EVENT_START` | Optional first event date |
+| `SPORTHUB_DEMO_SECOND_EVENT_START` | Optional second event date |
 
-Generate a distinct random token for the deployed environment and configure it as a secret in the hosting dashboard. Do not commit credentials or tokens, embed the token in frontend source code or an `EXPO_PUBLIC_*` environment variable, or expose it in logs. Provide evaluation access privately. The frontend must support user-supplied demonstration access before online integration is complete.
+Database access uses a direct JDBC connection with TLS, including `sslmode=verify-full` and Java's default SSL truststore.
 
-The local/default profile intentionally permits requests without a token and must not be used for publicly reachable deployment. The cloud profile requires a valid token and refuses to initialize its security configuration with a missing or invalid token. Verify that unauthenticated requests receive HTTP 401 after actual deployment.
+Sensitive environment variables are configured in the hosting dashboard and are excluded from source control.
 
 ### Local cloud simulation — 29 December 2026
 
-The cloud configuration was tested using an isolated, freshly initialized PostgreSQL 17 database and a Docker container restricted to 512 MiB of memory without additional swap. The temporary test environment was removed after testing.
+Before deployment, the cloud configuration was successfully tested with an isolated PostgreSQL 17 database and a Docker container restricted to 512 MiB of memory without additional swap.
 
 | Verification | Result |
 | --- | --- |
-| Cloud profile startup on port 10000 | Passed |
-| Fresh database initialization, demo user and March event dates | Passed |
-| Request without access token | HTTP 401 |
-| Request with invalid access token | HTTP 401 |
-| Request with valid access token | HTTP 200 |
-| Booking list on fresh database | HTTP 200; empty list |
-| Booking creation | HTTP 201; two tickets reserved |
-| Booking cancellation | HTTP 200; status CANCELLED |
-| Ticket availability restoration | Passed; 20,000 available |
+| Cloud profile startup | Passed |
+| Database initialization | Passed |
+| Missing access token | HTTP 401 |
+| Invalid access token | HTTP 401 |
+| Valid access token | HTTP 200 |
+| Booking creation | HTTP 201 |
+| Booking cancellation | HTTP 200 |
+| Ticket availability restoration | Passed |
 | Memory usage after booking and cancellation | 304 MiB / 512 MiB (59.38%) |
 | Spring Boot startup time | Approximately 15 seconds |
 
-The local cloud simulation was successful. Actual deployment to Render, connection to Neon using TLS, public HTTPS availability, cold-start behavior and frontend token integration remain pending. A local memory snapshot does not guarantee performance under concurrent load or on the hosting provider.
+This local memory measurement does not guarantee identical performance on the hosting provider.
+
+### Online deployment verification — 30 December 2026
+
+The deployed backend was tested through its public HTTPS URL.
+
+| Test | Expected result | Actual result |
+| --- | --- | --- |
+| Request without access token | HTTP 401 | Passed |
+| Request with invalid access token | HTTP 401 | Passed |
+| Request with valid access token | HTTP 200 | Passed |
+| Retrieve event availability | HTTP 200 | Passed |
+| Retrieve demo user bookings | HTTP 200 | Passed |
+| Create a booking | HTTP 201 | Passed |
+| Verify reserved ticket capacity | Two tickets reserved | Passed |
+| Cancel a booking | HTTP 200 | Passed |
+| Verify restored capacity | 20,000 available tickets | Passed |
+| Allowed CORS origin | HTTP 200 | Passed |
+| Disallowed CORS origin | HTTP 403 | Passed |
+| **Total** | **11 tests** | **11/11 passed** |
+
+The online tests confirmed successful communication between Render, Spring Boot and Neon PostgreSQL.
+
+A fresh cloud database was automatically initialized with one demonstration user, four basketball teams, two venues and three demonstration events.
+
+### Authenticated API request
+
+```bash
+export SPORTHUB_API_URL="https://sporthub-booking-api.onrender.com"
+
+curl --max-time 180 -i \
+  -H "Authorization: Bearer $SPORTHUB_DEMO_ACCESS_TOKEN" \
+  "$SPORTHUB_API_URL/api/sport-events"
+```
+
+The access token must already be configured securely in the local shell environment.
+
+### Hosting limitations and availability
+
+The backend uses Render's free web service plan and Neon’s free PostgreSQL plan.
+
+Render may suspend the application after 15 minutes without incoming traffic. A subsequent request triggers a cold start, which can introduce additional response latency.
+
+Neon may also suspend its database compute during inactivity.
+
+The deployment is intended for educational evaluation and does not provide production-grade availability guarantees. Hosting usage and service availability must be monitored throughout the evaluation period.
+
+
+### Cold-start and persistence verification — 30 December 2026
+
+| Additional test | Result |
+| --- | --- |
+| API response after inactivity | HTTP 200 |
+| Total cold-start response time | 157.42 seconds |
+| Spring Boot initialization time on Render | 127.30 seconds |
+| Warm API response time | 206 ms |
+| Database persistence after restart | Passed |
+| Cancelled booking preserved | Passed |
+
+All 14 online functional and operational tests passed.
+
+The cold start was confirmed through the Render application logs. Once the service is running, the measured API response time is significantly lower.
+
+The frontend must accommodate longer initial response times and communicate server startup delays to the user.
+
+End-to-end frontend integration remains to be verified.
+
 
 ## Security and Known Limitations
 
 This application is designed for educational demonstrations and is not a production-ready booking system.
 
 - The local development configuration permits access without authentication and must not be deployed publicly.
-- The cloud profile requires a valid shared demonstration Bearer token. It is not a full OAuth2 authorization server or an individual account system.
-- Shared token holders can access and modify the demo records; individual user authentication, user registration and resource-level authorization are not implemented. A user ID is not proof of identity.
-- CORS controls cross-origin browser access; it does not authenticate clients.
+- The deployed cloud profile requires a valid shared demonstration Bearer token.
+- The cloud API uses HTTPS.
+- The database connection is configured to require TLS with certificate and hostname verification.
+- Individual user authentication, registration and resource-level authorization are not implemented.
+- Shared token holders can access and modify demonstration records.
+- CORS controls cross-origin browser access but does not authenticate clients.
 - Local Docker API and database ports are published only on localhost.
-- The default local database credentials are demonstration values.
-- Cloud secrets must be configured outside source control and must not be embedded in the frontend.
-- Public deployment requires HTTPS and secure PostgreSQL TLS configuration, which still need verification.
+- Default local database credentials are demonstration values.
+- Cloud credentials must not be committed to source control or embedded in the frontend.
 - Hibernate schema updates are used instead of versioned database migrations.
 - Existing demonstration event dates are not automatically refreshed.
 - Historical ticket price snapshots and real payment processing are not implemented.
 - Concurrent booking behavior under production load has not been validated.
-- Free cloud hosting may introduce startup delays and availability limitations.
+- Free hosting is subject to resource limits, cold starts and possible service interruptions.
 
-Only fictional demonstration data should be used in the cloud database.
+Only fictional demonstration data is used in the cloud database.
 
 ## Possible Future Improvements
 
+- Complete authenticated SportHub Mobile integration.
+- Optimize cloud cold-start performance.
 - Implement individual user authentication and resource-level authorization.
-- Introduce versioned database migrations and production configuration.
+- Introduce versioned database migrations.
 - Strengthen concurrent booking and capacity tests.
 - Expand automated API and error-response coverage.
 - Add a dedicated development-data initialization profile.
 - Add historical booking price snapshots.
 - Optimize related-resource retrieval for the frontend.
-- Complete cloud deployment and validate availability, HTTPS, database connectivity and frontend integration.
+- Introduce application monitoring and a dedicated health endpoint.
+
 
 ## Reference Documentation
 
@@ -542,10 +662,6 @@ Only fictional demonstration data should be used in the cloud database.
 - [Spring Security](https://docs.spring.io/spring-security/reference/)
 - [Render](https://render.com/docs/)
 - [Neon](https://neon.com/docs/)
-
-## AI Assistance
-
-ChatGPT was used as a learning and development assistant for technical explanations, code suggestions, debugging, code review, refactoring, testing guidance, Docker configuration, demonstration access protection and documentation.
 
 ## Author
 
